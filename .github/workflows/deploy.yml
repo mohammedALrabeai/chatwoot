@@ -65,46 +65,38 @@ jobs:
             BUNDLE_WITHOUT="development:test"
 
   deploy:
-    name: Deploy to Server
+    name: Trigger Server Deploy
     runs-on: ubuntu-latest
     needs: build-and-push
     environment: production
-    permissions:
-      contents: read
-      packages: read
-
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GITHUB_ACTOR: ${{ github.actor }}
-      IMAGE_NAME: ${{ github.repository }}
 
     steps:
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          envs: GITHUB_TOKEN,GITHUB_ACTOR,IMAGE_NAME
-          script_stop: true
-          script: |
-            set -e
-            IMAGE="ghcr.io/${IMAGE_NAME}:latest"
-            echo "=== Logging in to ghcr.io ==="
-            echo "$GITHUB_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Trigger deploy webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
+          IMAGE: ghcr.io/${{ github.repository }}:latest
+        run: |
+          set -e
+          IMAGE_LOWER=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          PAYLOAD="{\"image\":\"$IMAGE_LOWER\"}"
+          SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | cut -d' ' -f2)
 
-            echo "=== Pulling new image: $IMAGE ==="
-            podman pull "$IMAGE"
+          echo "Triggering deploy for: $IMAGE_LOWER"
+          RESPONSE=$(curl -fsw "\n%{http_code}" -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: sha256=$SIGNATURE" \
+            -d "$PAYLOAD")
 
-            echo "=== Recreating containers ==="
-            echo "$IMAGE" > /opt/chatwoot/current_image
-            bash /opt/chatwoot/deploy.sh "$IMAGE"
+          HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
 
-            echo "=== Waiting for rails to be ready ==="
-            sleep 15
+          echo "Response: $BODY"
+          echo "HTTP Status: $HTTP_CODE"
 
-            echo "=== Running DB migrations ==="
-            podman exec chatwoot-rails bundle exec rails db:migrate
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Deploy webhook failed with status $HTTP_CODE"
+            exit 1
+          fi
 
-            echo "=== Deploy complete ==="
-            podman ps --format "table {{.Names}}\t{{.Status}}"
+          echo "✅ Deploy triggered successfully"
