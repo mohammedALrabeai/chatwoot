@@ -1,0 +1,61 @@
+name: Sync Upstream Chatwoot Updates
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'  # Every Monday 6AM UTC
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Check for Chatwoot Updates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/chatwoot/chatwoot.git || true
+          git fetch upstream develop
+
+      - name: Check for new commits
+        id: check
+        run: |
+          BEHIND=$(git rev-list HEAD..upstream/develop --count)
+          echo "behind=$BEHIND" >> $GITHUB_OUTPUT
+          echo "Upstream is $BEHIND commits ahead"
+
+      - name: Create sync branch
+        if: steps.check.outputs.behind != '0'
+        run: |
+          BRANCH="upstream-sync-$(date +%Y%m%d)"
+          git checkout -b $BRANCH
+          git merge upstream/develop --no-edit -m "chore: sync upstream chatwoot $(date +%Y-%m-%d)" || true
+
+      - name: Create Pull Request
+        if: steps.check.outputs.behind != '0'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: upstream-sync-${{ github.run_id }}
+          title: "⬆️ Sync upstream Chatwoot updates"
+          body: |
+            ## Upstream Chatwoot Updates Available
+
+            This PR syncs the latest changes from the official Chatwoot repository.
+
+            **Review carefully before merging** — check for conflicts with your customizations.
+
+            ### What to do:
+            1. Review the changes
+            2. Resolve any conflicts
+            3. Test locally
+            4. Merge when ready
+          labels: upstream-sync
