@@ -1,8 +1,7 @@
 name: Sync Upstream Chatwoot Updates
 
 on:
-  schedule:
-    - cron: '0 6 * * 1'  # Every Monday 6AM UTC
+  # Manual only — run when YOU want via Actions tab → Sync Upstream → Run workflow
   workflow_dispatch:
 
 jobs:
