@@ -20,6 +20,11 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Fetch upstream
         run: |
           git remote add upstream https://github.com/chatwoot/chatwoot.git || true
@@ -32,12 +37,12 @@ jobs:
           echo "behind=$BEHIND" >> $GITHUB_OUTPUT
           echo "Upstream is $BEHIND commits ahead"
 
-      - name: Create sync branch
+      - name: Merge upstream into working tree
         if: steps.check.outputs.behind != '0'
         run: |
-          BRANCH="upstream-sync-$(date +%Y%m%d)"
-          git checkout -b $BRANCH
-          git merge upstream/develop --no-edit -m "chore: sync upstream chatwoot $(date +%Y-%m-%d)" || true
+          # Allow unrelated histories in case of divergence; conflicts are fine here
+          git merge upstream/develop --no-edit --allow-unrelated-histories \
+            -m "chore: sync upstream chatwoot $(date +%Y-%m-%d)" || true
 
       - name: Create Pull Request
         if: steps.check.outputs.behind != '0'
@@ -45,7 +50,9 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: upstream-sync-${{ github.run_id }}
+          base: main
           title: "⬆️ Sync upstream Chatwoot updates"
+          commit-message: "chore: sync upstream chatwoot updates"
           body: |
             ## Upstream Chatwoot Updates Available
 
