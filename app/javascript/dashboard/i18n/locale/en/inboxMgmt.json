@@ -254,7 +254,9 @@
           "WHATSAPP_CLOUD_DESC": "Quick setup through Meta",
           "WHATSAPP_CLOUD_MANUAL_SETUP_DESC": "Manual setup with Cloud API credentials",
           "TWILIO_DESC": "Connect via Twilio credentials",
-          "360_DIALOG": "360Dialog"
+          "360_DIALOG": "360Dialog",
+          "ZERNIO": "Zernio",
+          "ZERNIO_DESC": "Connect via Zernio (Meta Cloud API, lower cost)"
         },
         "SELECT_PROVIDER": {
           "TITLE": "Select your API provider",
@@ -290,6 +292,11 @@
           "LABEL": "API key",
           "SUBTITLE": "Configure the WhatsApp API key.",
           "PLACEHOLDER": "API key",
+          "ERROR": "Please enter a valid value."
+        },
+        "ZERNIO_ACCOUNT_ID": {
+          "LABEL": "Zernio Account ID",
+          "PLACEHOLDER": "Zernio internal account id (the _id from GET /accounts, not the Meta wabaId)",
           "ERROR": "Please enter a valid value."
         },
         "API_CALLBACK": {

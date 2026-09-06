@@ -5,6 +5,7 @@ import { useI18n, I18nT } from 'vue-i18n';
 import Twilio from './Twilio.vue';
 import ThreeSixtyDialogWhatsapp from './360DialogWhatsapp.vue';
 import CloudWhatsapp from './CloudWhatsapp.vue';
+import Zernio from './Zernio.vue';
 import WhatsappEmbeddedSignup from './WhatsappEmbeddedSignup.vue';
 import ChannelSelector from 'dashboard/components/ChannelSelector.vue';
 import Banner from 'dashboard/components-next/banner/Banner.vue';
@@ -30,6 +31,7 @@ const PROVIDER_TYPES = {
   WHATSAPP_EMBEDDED: 'whatsapp_embedded',
   WHATSAPP_MANUAL: 'whatsapp_manual',
   THREE_SIXTY_DIALOG: '360dialog',
+  ZERNIO: 'zernio',
 };
 
 const hasWhatsappAppId = computed(() => {
@@ -40,6 +42,12 @@ const hasWhatsappAppId = computed(() => {
 });
 
 const selectedProvider = computed(() => route.query.provider);
+
+// Native Zernio provider is gated per-account (SaaS): only accounts with the
+// `whatsapp_zernio` feature flag see/use it.
+const isZernioEnabled = computed(() =>
+  isCloudFeatureEnabled(FEATURE_FLAGS.WHATSAPP_ZERNIO)
+);
 
 const showProviderSelection = computed(() => !selectedProvider.value);
 
@@ -72,22 +80,35 @@ const shouldShowEmbeddedSignupAccessRequest = computed(() => {
   );
 });
 
-const availableProviders = computed(() => [
-  {
-    key: PROVIDER_TYPES.WHATSAPP,
-    title: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD'),
-    description: isWhatsappEmbeddedSignupDisabled.value
-      ? t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD_MANUAL_SETUP_DESC')
-      : t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD_DESC'),
-    icon: 'i-woot-whatsapp',
-  },
-  {
-    key: PROVIDER_TYPES.TWILIO,
-    title: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.TWILIO'),
-    description: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.TWILIO_DESC'),
-    icon: 'i-woot-twilio',
-  },
-]);
+const availableProviders = computed(() => {
+  const providers = [
+    {
+      key: PROVIDER_TYPES.WHATSAPP,
+      title: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD'),
+      description: isWhatsappEmbeddedSignupDisabled.value
+        ? t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD_MANUAL_SETUP_DESC')
+        : t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.WHATSAPP_CLOUD_DESC'),
+      icon: 'i-woot-whatsapp',
+    },
+    {
+      key: PROVIDER_TYPES.TWILIO,
+      title: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.TWILIO'),
+      description: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.TWILIO_DESC'),
+      icon: 'i-woot-twilio',
+    },
+  ];
+
+  if (isZernioEnabled.value) {
+    providers.push({
+      key: PROVIDER_TYPES.ZERNIO,
+      title: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.ZERNIO'),
+      description: t('INBOX_MGMT.ADD.WHATSAPP.PROVIDERS.ZERNIO_DESC'),
+      icon: 'i-woot-whatsapp',
+    });
+  }
+
+  return providers;
+});
 
 const providerSelectionDescription = computed(() =>
   isWhatsappEmbeddedSignupDisabled.value
@@ -269,6 +290,7 @@ const requestEmbeddedSignupAccess = () => {
         <ThreeSixtyDialogWhatsapp
           v-else-if="selectedProvider === PROVIDER_TYPES.THREE_SIXTY_DIALOG"
         />
+        <Zernio v-else-if="selectedProvider === PROVIDER_TYPES.ZERNIO" />
         <CloudWhatsapp v-else />
       </div>
     </div>

@@ -272,3 +272,7 @@
   display_name: Delayed Automations
   enabled: false
   column: feature_flags_ext_1
+- name: whatsapp_zernio
+  display_name: WhatsApp via Zernio
+  enabled: false
+  column: feature_flags_ext_1
