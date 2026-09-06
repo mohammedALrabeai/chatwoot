@@ -89,11 +89,12 @@ class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
   end
 
   def send_text_message(phone_number, message)
-    # TODO-VERIFY: exact text field shape for sending into/creating a conversation.
+    # Confirmed via live test: `message` must be a plain STRING (not an object).
+    # Note: Zernio rejects free-form sends outside the 24h window with TEMPLATE_REQUIRED.
     body = {
       accountId: account_id,
       participantId: normalize_recipient(phone_number),
-      message: { type: 'text', text: message.outgoing_content }
+      message: message.outgoing_content
     }
     process_zernio_response(post('/inbox/conversations', body), message)
   end
