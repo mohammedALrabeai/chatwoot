@@ -26,7 +26,8 @@ class Webhooks::ZernioEventsJob < ApplicationJob
   end
 
   def find_channel(params)
-    account_id = params.dig(:data, :accountId) || params[:accountId]
+    # Zernio payload routes by the account block: account.accountId == account.id == our provider_config['account_id'].
+    account_id = params.dig(:account, :accountId) || params.dig(:account, :id) || params[:accountId]
     return if account_id.blank?
 
     # Small scale: linear scan over zernio channels. Optimize with a JSONB query if this grows.

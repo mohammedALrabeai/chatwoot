@@ -14,18 +14,22 @@ class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseServ
   end
 
   def build_meta_shaped_params
-    data = params[:data] || {}
-    sender = data[:sender] || {}
-    phone = sender[:phoneNumber].to_s.delete_prefix('+')
+    # Zernio `message.received` payload: fields live under `message` (not `data`).
+    message = params[:message] || {}
+    sender = message[:sender] || {}
+    # WhatsApp: sender.phoneNumber is E.164 with '+'; sender.id is the phone without '+'
+    # (or a Business-Scoped User ID for username-only users).
+    phone = (sender[:phoneNumber].presence || sender[:id]).to_s.delete_prefix('+')
+    msg_id = message[:platformMessageId].presence || message[:id]
 
     {
       messages: [
         {
-          id: data[:messageId],
+          id: msg_id,
           from: phone,
-          timestamp: data[:timestamp],
+          timestamp: message[:sentAt],
           type: 'text',
-          text: { body: data[:text].to_s }
+          text: { body: message[:text].to_s }
         }
       ],
       contacts: [
