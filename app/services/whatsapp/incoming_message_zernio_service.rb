@@ -13,6 +13,20 @@ class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseServ
     @processed_params ||= build_meta_shaped_params
   end
 
+  # Persist Zernio's conversation id on the Chatwoot conversation so outbound replies
+  # can target POST /inbox/conversations/{id}/messages (free-form within the 24h window)
+  # instead of the create-conversation endpoint (which requires a template).
+  def set_conversation
+    super
+    zernio_conversation_id = params.dig(:message, :conversationId)
+    return if zernio_conversation_id.blank? || @conversation.blank?
+    return if @conversation.additional_attributes['zernio_conversation_id'] == zernio_conversation_id
+
+    @conversation.update!(
+      additional_attributes: @conversation.additional_attributes.merge('zernio_conversation_id' => zernio_conversation_id)
+    )
+  end
+
   def build_meta_shaped_params
     # Zernio `message.received` payload: fields live under `message` (not `data`).
     message = params[:message] || {}

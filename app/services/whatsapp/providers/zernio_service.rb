@@ -88,26 +88,36 @@ class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
     HTTParty.post("#{api_base_path}#{path}", headers: api_headers, body: body.to_json)
   end
 
+  # Zernio conversation id stored on the Chatwoot conversation by IncomingMessageZernioService.
+  # Present => there is an open 24h window, so we reply into it (free-form allowed).
+  def zernio_conversation_id(message)
+    message.conversation&.additional_attributes&.dig('zernio_conversation_id')
+  end
+
   def send_text_message(phone_number, message)
-    # Confirmed via live test: `message` must be a plain STRING (not an object).
-    # Note: Zernio rejects free-form sends outside the 24h window with TEMPLATE_REQUIRED.
-    body = {
-      accountId: account_id,
-      participantId: normalize_recipient(phone_number),
-      message: message.outgoing_content
-    }
-    process_zernio_response(post('/inbox/conversations', body), message)
+    conv_id = zernio_conversation_id(message)
+    response = if conv_id.present?
+                 # Reply within the open window: message is a plain STRING (confirmed live).
+                 post("/inbox/conversations/#{conv_id}/messages", { accountId: account_id, message: message.outgoing_content })
+               else
+                 # No open Zernio conversation (business-initiated) — WhatsApp requires a template here.
+                 post('/inbox/conversations', { accountId: account_id, participantId: normalize_recipient(phone_number), message: message.outgoing_content })
+               end
+    process_zernio_response(response, message)
   end
 
   def send_attachment_message(phone_number, message)
     attachment = message.attachments.first
-    type = %w[image audio video].include?(attachment.file_type) ? attachment.file_type : 'document'
-    body = {
-      accountId: account_id,
-      participantId: normalize_recipient(phone_number),
-      message: { type: type, mediaUrl: attachment.download_url, caption: message.outgoing_content }
-    }
-    process_zernio_response(post('/inbox/conversations', body), message)
+    conv_id = zernio_conversation_id(message)
+    response = if conv_id.present?
+                 post("/inbox/conversations/#{conv_id}/messages",
+                      { accountId: account_id, message: message.outgoing_content.to_s, attachmentUrl: attachment.download_url })
+               else
+                 post('/inbox/conversations',
+                      { accountId: account_id, participantId: normalize_recipient(phone_number),
+                        message: message.outgoing_content.to_s, attachmentUrl: attachment.download_url })
+               end
+    process_zernio_response(response, message)
   end
 
   # Zernio responses are not in Meta's shape; extract the outbound message id.
