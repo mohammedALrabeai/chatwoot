@@ -6,16 +6,18 @@
 #                 NOTE: this is NOT the Meta wabaId. Passing the wabaId returns
 #                 "Invalid accountId format".
 #
-# Zernio's template component format matches Meta's, so template_info[:parameters]
-# (already built in Meta component shape by Chatwoot) is forwarded unchanged.
+# Template variables: Zernio does NOT accept Meta's "components" array. It wants a FLAT
+# string array `templateParams` (text-header vars, then body vars, then one value per
+# dynamic URL button), plus `templateButtonParams` (copy_code/flow) and `headerMedia`
+# (media header). send_template flattens Chatwoot's Meta components into that shape.
+# Sending `components` instead makes Zernio forward ZERO vars to Meta -> error 132000
+# "Template parameter count mismatch" (root cause fixed 2026-09-30, verified live).
 #
-# Confirmed endpoints (2026-09-06 live test):
+# Confirmed endpoints (live tests 2026-09-06, template send 2026-09-30):
 #   GET  /accounts
-#   GET  /whatsapp/templates?accountId=<_id>   -> { success, templates: [...] }
-#   POST /inbox/conversations                  -> send/create by participant
-#
-# Items marked TODO-VERIFY should be confirmed against @zernio/node or a live send
-# before production rollout (exact field names for text send and outbound message id).
+#   GET  /whatsapp/templates?accountId=<_id>                       -> { success, templates: [...] }
+#   POST /inbox/conversations {templateName,templateParams:[...]}  -> business-initiated template
+#   POST /inbox/conversations/{id}/messages {message}             -> free-form reply in 24h window
 class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
   def send_message(phone_number, message)
     if message.attachments.present?
@@ -30,10 +32,9 @@ class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
       accountId: account_id,
       participantId: normalize_recipient(phone_number),
       templateName: template_info[:name],
-      templateLanguage: template_info[:lang_code],
-      # Zernio uses Meta's component format; template_info[:parameters] is already in that shape.
-      components: template_info[:parameters] || []
-    }
+      templateLanguage: template_info[:lang_code]
+    }.merge(zernio_template_parameters(template_info[:parameters]))
+
     process_zernio_response(post('/inbox/conversations', body), message)
   end
 
@@ -86,6 +87,72 @@ class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
 
   def post(path, body)
     HTTParty.post("#{api_base_path}#{path}", headers: api_headers, body: body.to_json)
+  end
+
+  # Chatwoot builds template variables as a Meta-style "components" array (header/body/
+  # button components, each with typed parameters). Zernio's API does NOT accept Meta
+  # components; it wants a FLAT string array `templateParams` in slot order (text-header
+  # vars, then body vars, then one value per dynamic URL button), with `templateButtonParams`
+  # for copy_code/flow buttons and `headerMedia` for a media header. Returns only the keys
+  # that apply, to be merged into the create-conversation body.
+  def zernio_template_parameters(components)
+    components = Array(components).map { |component| component.to_h.with_indifferent_access }
+    flat = []
+    url_buttons = []
+    button_params = []
+    header_media = nil
+
+    components.each do |component|
+      case component[:type].to_s
+      when 'header'
+        Array(component[:parameters]).each do |param|
+          if param[:type].to_s == 'text'
+            flat << parameter_value(param)
+          else
+            header_media ||= header_media_value(param)
+          end
+        end
+      when 'body'
+        Array(component[:parameters]).each { |param| flat << parameter_value(param) }
+      when 'button'
+        collect_button_parameter(component, url_buttons, button_params)
+      end
+    end
+
+    # Dynamic URL button values follow header+body, ordered by the button's template index.
+    flat.concat(url_buttons.sort_by(&:first).map(&:last))
+
+    payload = {}
+    payload[:templateParams] = flat if flat.present?
+    payload[:templateButtonParams] = button_params if button_params.present?
+    payload[:headerMedia] = header_media if header_media.present?
+    payload
+  end
+
+  def parameter_value(param)
+    case param[:type].to_s
+    when 'currency' then param.dig(:currency, :fallback_value).to_s
+    when 'date_time' then param.dig(:date_time, :fallback_value).to_s
+    else param[:text].to_s
+    end
+  end
+
+  def header_media_value(param)
+    media = param[param[:type].to_s]
+    link = media.is_a?(Hash) ? media[:link] : nil
+    link.present? ? { link: link } : nil
+  end
+
+  # Dynamic URL buttons contribute a value to the flat templateParams (ordered by index);
+  # copy_code/flow buttons are addressed by index in templateButtonParams instead.
+  def collect_button_parameter(component, url_buttons, button_params)
+    index = component[:index].to_i
+    param = Array(component[:parameters]).first || {}
+    if param[:type].to_s == 'coupon_code'
+      button_params << { index: index, subType: 'copy_code', value: param[:coupon_code].to_s }
+    else
+      url_buttons << [index, param[:text].to_s]
+    end
   end
 
   # Zernio conversation id stored on the Chatwoot conversation by IncomingMessageZernioService.
