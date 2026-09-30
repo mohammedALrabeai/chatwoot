@@ -12,7 +12,10 @@ class Webhooks::ZernioEventsJob < ApplicationJob
     return unless channel.account.active?
 
     case event_name(params)
-    when 'message.received'
+    when 'message.received', *Whatsapp::IncomingMessageZernioService::STATUS_EVENTS
+      # message.received builds inbound; the STATUS_EVENTS build a `statuses` payload.
+      # Both are handled by the same service (it shapes params by event) and routed by
+      # IncomingMessageBaseService#perform to process_messages / process_statuses.
       Whatsapp::IncomingMessageZernioService.new(inbox: channel.inbox, params: params).perform
     else
       Rails.logger.info("[ZERNIO] Ignoring event: #{event_name(params)}")

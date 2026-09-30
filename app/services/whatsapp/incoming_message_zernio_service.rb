@@ -7,10 +7,47 @@
 # v1 handles TEXT inbound. Media / interactive / location inbound is a TODO once the
 # exact Zernio media webhook payload is confirmed.
 class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseService
+  # Zernio delivery-status events -> Chatwoot message status enum. Handled here (not just
+  # message.received) so a template/message that Meta rejects AFTER Zernio returns 200 is
+  # marked "failed" with its error, instead of staying "sent". 'sent' is intentionally
+  # omitted: Chatwoot already marks outbound messages sent on send, and re-applying it
+  # could downgrade an out-of-order 'delivered'/'read' that arrived first.
+  STATUS_EVENTS = %w[message.delivered message.read message.failed].freeze
+
   private
 
   def processed_params
-    @processed_params ||= build_meta_shaped_params
+    @processed_params ||= status_event? ? build_status_params : build_meta_shaped_params
+  end
+
+  def event_name
+    (params[:event].presence || params.dig(:data, :event)).to_s
+  end
+
+  def status_event?
+    STATUS_EVENTS.include?(event_name)
+  end
+
+  # Map a Zernio status webhook (WebhookPayloadMessageDeliveryStatus) into the Meta-shaped
+  # `statuses` array that IncomingMessageBaseService#process_statuses already understands.
+  # Match key: message.platformMessageId == the wamid we stored as the outbound source_id.
+  def build_status_params
+    message = params[:message] || {}
+    source_id = message[:platformMessageId].presence || message[:id]
+    status = event_name.split('.').last # delivered | read | failed
+
+    entry = { id: source_id, status: status, timestamp: params[:statusAt].presence || message[:sentAt] }
+    entry[:errors] = zernio_status_errors if status == 'failed'
+    { statuses: [entry] }
+  end
+
+  # Zernio error object: { code (int), message, details, ... } -> Meta shape [{ code, title }]
+  # that update_message_with_status renders into message.external_error.
+  def zernio_status_errors
+    error = params[:error]
+    return [] if error.blank?
+
+    [{ code: error[:code], title: error[:message].presence || error[:details].presence || 'Unknown error' }]
   end
 
   # Persist Zernio's conversation id on the Chatwoot conversation so outbound replies
