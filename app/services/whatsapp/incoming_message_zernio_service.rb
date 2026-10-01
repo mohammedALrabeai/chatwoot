@@ -4,8 +4,9 @@
 # Whatsapp::IncomingMessageBaseService already understands, so ALL downstream logic
 # (contact / conversation / message creation, dedup, locking) is reused unchanged.
 #
-# v1 handles TEXT inbound. Media / interactive / location inbound is a TODO once the
-# exact Zernio media webhook payload is confirmed.
+# Handles TEXT and MEDIA inbound (image / video / audio / sticker / document). Media is
+# mapped to the Meta media shape so the base service's attach_files path reuses unchanged;
+# the bytes are fetched from Zernio's authenticated media endpoint on webhook arrival.
 class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseService
   # Zernio delivery-status events -> Chatwoot message status enum. Handled here (not just
   # message.received) so a template/message that Meta rejects AFTER Zernio returns 200 is
@@ -13,6 +14,15 @@ class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseServ
   # omitted: Chatwoot already marks outbound messages sent on send, and re-applying it
   # could downgrade an out-of-order 'delivered'/'read' that arrived first.
   STATUS_EVENTS = %w[message.delivered message.read message.failed].freeze
+
+  # Zernio inbound attachment `type` -> the Meta-style message `type` that
+  # IncomingMessageBaseService#attach_files + file_content_type understand.
+  ZERNIO_ATTACHMENT_TYPES = {
+    'image' => 'image', 'sticker' => 'image',
+    'video' => 'video',
+    'audio' => 'audio', 'voice' => 'audio',
+    'file' => 'document', 'document' => 'document'
+  }.freeze
 
   private
 
@@ -74,23 +84,43 @@ class Whatsapp::IncomingMessageZernioService < Whatsapp::IncomingMessageBaseServ
     msg_id = message[:platformMessageId].presence || message[:id]
 
     {
-      messages: [
-        {
-          id: msg_id,
-          from: phone,
-          timestamp: message[:sentAt],
-          type: 'text',
-          text: { body: message[:text].to_s }
-        }
-      ],
-      contacts: [
-        { wa_id: phone, profile: { name: sender[:name].presence || phone } }
-      ]
+      messages: [inbound_message(message, msg_id, phone)],
+      contacts: [{ wa_id: phone, profile: { name: sender[:name].presence || phone } }]
     }
   end
 
-  # TODO-VERIFY: Zernio media download flow. Returning nil skips attachment download for now.
-  def download_attachment_file(_attachment_payload)
+  # One Meta-shaped inbound message. A media message carries a sub-hash (keyed by the
+  # resolved type, e.g. :image) holding Zernio's authenticated media `url` for
+  # download_attachment_file to fetch; the caption (Zernio `text`) becomes the body.
+  def inbound_message(message, msg_id, phone)
+    base = { id: msg_id, from: phone, timestamp: message[:sentAt] }
+    attachment = Array(message[:attachments]).find { |a| a[:url].present? }
+
+    return base.merge(type: 'text', text: { body: message[:text].to_s }) if attachment.blank?
+
+    type = ZERNIO_ATTACHMENT_TYPES[attachment[:type].to_s] || 'document'
+    base.merge(
+      type: type,
+      type.to_sym => { url: attachment[:url], mime_type: attachment[:mimeType], caption: message[:text].presence }.compact
+    )
+  end
+
+  # Zernio's WhatsApp media `url` is an AUTHENTICATED endpoint (GET /whatsapp/media/{id});
+  # it must be fetched with the Bearer key (fetching without it returns 401). Meta drops
+  # inbound media after a short retention window, so we download the bytes now (on webhook)
+  # and let Chatwoot store them. Returning nil just skips the attachment (message still saved).
+  def download_attachment_file(attachment_payload)
+    url = attachment_payload[:url]
+    return if url.blank?
+
+    url = "#{zernio_api_base}/#{url.to_s.delete_prefix('/')}" unless url.to_s.start_with?('http')
+    Down.download(url, headers: inbox.channel.api_headers)
+  rescue Down::Error => e
+    Rails.logger.error("[ZERNIO] media download failed (#{url}): #{e.message}")
     nil
+  end
+
+  def zernio_api_base
+    ENV.fetch('ZERNIO_API_BASE_URL', 'https://zernio.com/api/v1')
   end
 end

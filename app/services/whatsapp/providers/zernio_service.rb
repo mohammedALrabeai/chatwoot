@@ -176,15 +176,43 @@ class Whatsapp::Providers::ZernioService < Whatsapp::Providers::BaseService
   def send_attachment_message(phone_number, message)
     attachment = message.attachments.first
     conv_id = zernio_conversation_id(message)
+    # attachmentType MUST be set, else Zernio defaults to "file" and an image/video arrives
+    # as a generic document. attachmentUrl must be publicly fetchable by Zernio (Chatwoot's
+    # signed blob URL on our public host). Caption (if any) rides along in `message`.
+    body = {
+      accountId: account_id,
+      message: message.outgoing_content.to_s.presence,
+      attachmentUrl: attachment.download_url,
+      attachmentType: zernio_attachment_type(attachment),
+      attachmentName: zernio_attachment_name(attachment)
+    }.compact
+
     response = if conv_id.present?
-                 post("/inbox/conversations/#{conv_id}/messages",
-                      { accountId: account_id, message: message.outgoing_content.to_s, attachmentUrl: attachment.download_url })
+                 post("/inbox/conversations/#{conv_id}/messages", body)
                else
-                 post('/inbox/conversations',
-                      { accountId: account_id, participantId: normalize_recipient(phone_number),
-                        message: message.outgoing_content.to_s, attachmentUrl: attachment.download_url })
+                 # Outside the 24h window there is no free-form media send; this will only
+                 # succeed if a window is open. (Business-initiated media needs a template.)
+                 post('/inbox/conversations', body.merge(participantId: normalize_recipient(phone_number)))
                end
     process_zernio_response(response, message)
+  end
+
+  # Chatwoot attachment.file_type -> Zernio attachmentType enum (image|video|audio|file).
+  def zernio_attachment_type(attachment)
+    case attachment.file_type
+    when 'image' then 'image'
+    when 'video' then 'video'
+    when 'audio' then 'audio'
+    else 'file'
+    end
+  end
+
+  # WhatsApp shows "Untitled" for a document sent without a name; pass the stored filename.
+  def zernio_attachment_name(attachment)
+    return unless attachment.file_type == 'file'
+    return unless attachment.file.respond_to?(:filename)
+
+    attachment.file.filename.to_s.presence
   end
 
   # Zernio responses are not in Meta's shape; extract the outbound message id.
