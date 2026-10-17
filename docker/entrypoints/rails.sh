@@ -20,15 +20,15 @@ done
 
 echo "Database ready to accept connections."
 
-#install missing gems for local dev as we are using base image compiled for production
-bundle install
-
-BUNDLE="bundle check"
-
-until $BUNDLE
-do
-  sleep 2;
-done
+# Gems are baked into the production image at build time. Running `bundle install` on EVERY
+# boot added ~15-30s to startup, which made the health watchdog treat a cold-booting rails as
+# unhealthy and restart it mid-boot -> recreate loop -> prolonged outages (2026-10-10, 2026-10-17).
+# Only install when gems are actually missing (e.g. local dev with mounted code); in production
+# `bundle check` passes and we skip straight to boot.
+if ! bundle check > /dev/null 2>&1; then
+  echo "Gems missing from bundle — installing..."
+  bundle install
+fi
 
 # Execute the main process of the container
 exec "$@"
