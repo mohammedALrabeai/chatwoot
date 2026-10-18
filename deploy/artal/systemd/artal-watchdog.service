@@ -1,0 +1,12 @@
+# /etc/systemd/system/artal-watchdog.service
+# Runs the health watchdog once per timer tick. TimeoutStartSec=infinity so systemd does not
+# kill a long recovery run (the watchdog can wait up to ~150s for a cold boot, then recreate).
+[Unit]
+Description=Artal Chatwoot watchdog
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/chatwoot-artal/watchdog.sh
+User=root
+TimeoutStartSec=infinity

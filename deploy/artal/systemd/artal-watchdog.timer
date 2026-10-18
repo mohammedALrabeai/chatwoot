@@ -1,0 +1,13 @@
+# /etc/systemd/system/artal-watchdog.timer
+# Fires the watchdog 3 min after boot, then every 5 min.
+[Unit]
+Description=Run Artal Chatwoot watchdog every 5 minutes
+Requires=artal-watchdog.service
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,5 @@
+# Never commit real secrets or runtime state from this ops folder.
+deploy.env
+.env
+current_image
+*.bak-*
