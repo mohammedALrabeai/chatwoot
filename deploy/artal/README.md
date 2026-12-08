@@ -32,7 +32,7 @@ Internet ──► Apache/cPanel vhost (app.chat.artal.cloud, TLS)
                                    └── artal-redis     (redis:alpine)
 ```
 
-- **Host:** `187.124.170.18` (root SSH). Shared cPanel/CloudLinux box that also runs other
+- **Host:** `YOUR_SERVER_IP` (root SSH). Shared cPanel/CloudLinux box that also runs other
   podman pods (n8n, etc.) — so host-level changes (firewall, ports) must be surgical.
 - **Runtime:** rootful **podman**, pod `chatwoot-artal`, cgroup `machine.slice`.
 - **Published ports:** `127.0.0.1:3003 → rails:3000`, `127.0.0.1:5434 → postgres:5432`.

@@ -75,7 +75,7 @@ git push origin artal        # CI builds the image and triggers the deploy webho
 `deploy-trigger.sh` runs migrations, restarts the app (loads the new schema), and re-applies
 branding automatically. Watch the deploy:
 ```bash
-ssh root@187.124.170.18 'tail -f /var/log/chatwoot-artal-deploy.log'
+ssh root@YOUR_SERVER_IP 'tail -f /var/log/chatwoot-artal-deploy.log'
 ```
 If the webhook doesn't fire, run the manual deploy (see README §4).
 
@@ -84,7 +84,7 @@ If the webhook doesn't fire, run the manual deploy (see README §4).
 ```bash
 curl -s -o /dev/null -w "%{http_code}\n" https://app.chat.artal.cloud/      # 200
 # Zernio provider still wired up:
-ssh root@187.124.170.18 "podman exec artal-rails bundle exec rails runner \
+ssh root@YOUR_SERVER_IP "podman exec artal-rails bundle exec rails runner \
   'puts Channel::Whatsapp::PROVIDERS.inspect; puts Channel::Whatsapp.where(provider:\"zernio\").count'"
 ```
 Then do a real send/receive test on a Zernio inbox (template + inbound media), and confirm the

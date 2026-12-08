@@ -2,7 +2,7 @@
 # deploy/artal/deploy.sh — (re)create the `chatwoot-artal` podman pod from an image.
 #
 # This is the CANONICAL, sanitized copy. The live copy runs at
-# /opt/chatwoot-artal/deploy.sh on the server (187.124.170.18). Keep them in sync.
+# /opt/chatwoot-artal/deploy.sh on the server (YOUR_SERVER_IP). Keep them in sync.
 #
 # Secrets are NOT hard-coded here — they are read from /opt/chatwoot-artal/deploy.env
 # (see deploy.env.example). Application data lives in named volumes and SURVIVES pod

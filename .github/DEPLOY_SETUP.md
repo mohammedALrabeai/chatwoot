@@ -16,7 +16,7 @@ Go to your repo → Settings → Secrets and variables → Actions → New repos
 
 | Secret Name | Value |
 |-------------|-------|
-| `SERVER_HOST` | `187.124.170.18` |
+| `SERVER_HOST` | `YOUR_SERVER_IP` |
 | `SERVER_USER` | `root` |
 | `SERVER_SSH_KEY` | (see below) |
 
